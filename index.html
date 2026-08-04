@@ -164,7 +164,8 @@ footer{position:fixed;bottom:0;left:0;right:0;padding:8px 16px;text-align:center
   <div class="step-body">
     <button class="btn btn-primary" onclick="document.getElementById('compFile').click()">カンプをカメラで撮る</button>
     <input type="file" id="compFile" accept="image/*" capture="environment">
-    <p class="hint">検版シートの上にカンプを置いて、4隅の黒マーカーが写るように真上から撮影。シートがあれば4隅は全自動で決まります。</p>
+    <p class="hint">検版シートの上にカンプを置いて、4隅の黒マーカーが写るように真上から撮影。シートを検出すると確認なしで自動的に次へ進みます。</p>
+    <button class="btn btn-ghost" id="compFix" style="display:none">4隅を確認・修正する</button>
     <div class="pickWrap" id="compPick">
       <p class="hint" id="compDetect" style="display:none;font-weight:700"></p>
       <p class="hint" id="compBlur" style="display:none;color:#ff9f0a;font-weight:700">⚠ ピントが甘い/ブレている可能性があります。小さい欠陥を見逃す恐れがあるため、撮り直しをおすすめします。</p>
@@ -184,7 +185,8 @@ footer{position:fixed;bottom:0;left:0;right:0;padding:8px 16px;text-align:center
   <div class="step-body">
     <button class="btn btn-primary" onclick="document.getElementById('pressFile').click()">刷り出しをカメラで撮る</button>
     <input type="file" id="pressFile" accept="image/*" capture="environment">
-    <p class="hint">同じ検版シートの上に刷り出しを置いて撮影。マーカーが基準になるので置き位置が多少ズレても大丈夫です。</p>
+    <p class="hint">同じ検版シートの上に刷り出しを置いて撮影。シートを検出すると自動で判定まで進みます。</p>
+    <button class="btn btn-ghost" id="pressFix" style="display:none">4隅を確認・修正する</button>
     <div class="pickWrap" id="pressPick">
       <p class="hint" id="pressDetect" style="display:none;font-weight:700"></p>
       <p class="hint" id="pressBlur" style="display:none;color:#ff9f0a;font-weight:700">⚠ ピントが甘い/ブレている可能性があります。小さい欠陥を見逃す恐れがあるため、撮り直しをおすすめします。</p>
@@ -283,7 +285,7 @@ footer{position:fixed;bottom:0;left:0;right:0;padding:8px 16px;text-align:center
 
 <div id="loupe"><canvas id="loupeCanvas" width="148" height="148"></canvas></div>
 <div id="busy"><div class="sp"></div><div>画像を補正しています…</div></div>
-<footer>有限会社カムシーリング — OFFLINE OK・すべてスマホ内で処理 <span style="color:#f5c400">| v26</span></footer>
+<footer>有限会社カムシーリング — OFFLINE OK・すべてスマホ内で処理 <span style="color:#f5c400">| v27</span></footer>
 
 <script>
 "use strict";
@@ -857,6 +859,7 @@ function makePicker(canvasId, okBtnId, clearBtnId, autoBtnId, statusId){
       if(corners) method = "contour";
     }
     P.corners = corners || [];
+    P.method = method;
     showDetectStatus(statusId, method);
     requestAnimationFrame(draw);
   };
@@ -879,10 +882,18 @@ $("compFile").addEventListener("change", async e => {
   const shot = await loadScaled(f, 2400);
   compPicker.setImage(shot);
   $("compBlur").style.display = sharpnessScore(shot) < BLUR_WARN_THRESHOLD ? "block" : "none";
-  $("compPick").classList.add("is-open");
   $("step1").classList.remove("is-done");
   busy(false);
   e.target.value = "";
+  if(compPicker.method === "sheet"){
+    // シート検出成功 → 確認画面をスキップして自動確定
+    $("compPick").classList.remove("is-open");
+    $("compFix").style.display = "block";
+    confirmComp();
+  } else {
+    $("compPick").classList.add("is-open");
+    $("compFix").style.display = "none";
+  }
 });
 $("pressFile").addEventListener("change", async e => {
   const f = e.target.files[0]; if(!f) return;
@@ -890,9 +901,16 @@ $("pressFile").addEventListener("change", async e => {
   const shot = await loadScaled(f, 2400);
   pressPicker.setImage(shot);
   $("pressBlur").style.display = sharpnessScore(shot) < BLUR_WARN_THRESHOLD ? "block" : "none";
-  $("pressPick").classList.add("is-open");
   busy(false);
   e.target.value = "";
+  if(pressPicker.method === "sheet"){
+    $("pressPick").classList.remove("is-open");
+    $("pressFix").style.display = "block";
+    confirmPress();
+  } else {
+    $("pressPick").classList.add("is-open");
+    $("pressFix").style.display = "none";
+  }
 });
 
 /* ============ 射影変換 ============ */
@@ -1250,7 +1268,7 @@ function render(){
 }
 
 /* ============ 確定処理 ============ */
-$("compOk").addEventListener("click", () => {
+function confirmComp(){
   busy(true);
   setTimeout(() => {
     const {W, H} = quadDims(compPicker.corners);
@@ -1263,8 +1281,8 @@ $("compOk").addEventListener("click", () => {
     busy(false);
     $("step2").scrollIntoView({behavior:"smooth"});
   }, 30);
-});
-$("pressOk").addEventListener("click", () => {
+}
+function confirmPress(){
   busy(true);
   setTimeout(() => {
     S.press = warpQuad(pressPicker.shot, pressPicker.corners, S.W, S.H);
@@ -1286,6 +1304,16 @@ $("pressOk").addEventListener("click", () => {
     $("step3").scrollIntoView({behavior:"smooth"});
     runAI(true); // AI判定を自動実行(キー未設定なら案内のみ)
   }, 30);
+}
+$("compOk").addEventListener("click", confirmComp);
+$("pressOk").addEventListener("click", confirmPress);
+$("compFix").addEventListener("click", () => {
+  $("compPick").classList.add("is-open");
+  $("compFix").style.display = "none";
+});
+$("pressFix").addEventListener("click", () => {
+  $("pressPick").classList.add("is-open");
+  $("pressFix").style.display = "none";
 });
 
 /* ============ コントロール ============ */

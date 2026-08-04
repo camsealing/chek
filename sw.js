@@ -1,4 +1,4 @@
-const CACHE = "presscheck-v26";
+const CACHE = "presscheck-v27";
 const ASSETS = [
   "./",
   "./index.html",
